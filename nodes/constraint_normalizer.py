@@ -22,31 +22,29 @@ SCHEMA:
   },
   "budget": {
     "total_budget": int|null,
+    "sight": int|null,
     "accommodation": int|null,
     "food": int|null,
     "transport": int|null
   },
   "preferences": array[string],
-  "member": {
-    "people_desc": string|null,
-    "accessibility": bool|null
-  },
-  "constraint_summary_readable": string
+  "member_info": {
+    "total_members": int|null,
+    "special_groups": array[string],
+  }
 }
 
 字段注释：
 1、destination：旅行目的地
 2、time：出行时间，包含出行天数、start_date/end_date尽可能提取，没有就null
-3、budget：预算，包含总预算、住宿、餐饮和交通
+3、budget：预算，包含总预算、景观游玩、住宿、餐饮和交通，单位：元
 4、preferences：偏好，包含用户希望旅行时考虑的因素，如景点、美食、文化等
-5、member：出行成员，包含出行人数描述和accessibility是否有无障碍需求（轮椅、老人行动不便等）true/false/null；
-6、constraint_summary_readable：生成简短中文可读摘要，给用户阅读，例如："目的地杭州，2天1晚，总预算1500元，偏好美食自然风光，亲子出行"
+5、member_info：出行成员，包含出行总人数、特别关注人群类型（老人、小孩、孕妇、轮椅）
 
 规则：
 1. 只做信息抽取，不要编造不存在信息；
 2. 输出只能返回纯JSON文本，不要markdown、```json标记，不要额外解释文字；
-3. 预算全部为人民币数字；
-4. preferences不能为空数组时至少放一个元素，无明确偏好填[]。
+3. preferences不能为空数组时至少放一个元素，无明确偏好填[]。
 """
 def constraint_normalizer(state: State,llm: BaseChatModel)-> Dict[str,Any]:
     update_state: Dict[str,Any]={}
@@ -75,7 +73,6 @@ def constraint_normalizer(state: State,llm: BaseChatModel)-> Dict[str,Any]:
             HumanMessage(content=raw_preferences_text)
         ])
         constraint=json.loads(resp.content.strip())
-        update_state["stop_reason"]="none"
         update_state["constraints_text"]=constraint
         trace.append({
             "node":"constraint_normalizer",

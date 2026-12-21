@@ -20,8 +20,15 @@ def test_budget_estimator_normal(empty_state):
     }
     update = budget_estimator(state)
     assert update["stop_reason"] == "none"
-    assert isinstance(update["budget_detail"], list)
-    assert len(update["budget_detail"]) == 1
+    detail = update["budget_detail"]
+    assert isinstance(detail, dict)
+    for key in (
+        "daily_budget", "total_budget", "sight_budget", "food_budget",
+        "accommodation_budget", "transport_budget", "note", "source", "updated_at",
+    ):
+        assert key in detail
+    assert isinstance(detail["daily_budget"], list)
+    assert detail["total_budget"][0] <= detail["total_budget"][1]
 
 
 def test_budget_estimator_no_route(empty_state):

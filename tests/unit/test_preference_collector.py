@@ -16,18 +16,17 @@ from nodes.preference_collector import collect_preference
 def test_preference_collector_all_fields_ok(empty_state, mock_llm):
     """case1 用户输入全部信息齐全，不需要追问"""
     mock_return_json = json.dumps({
-        "has_all_required": True,
-        "missing_fields": [],
-        "ask_user_text": ""
+        "is_complete": True,
+        "fail_reason": "",
+        "raw_preferences_text": "我想去杭州玩2天，预算1500，喜欢自然风光",
     })
     mock_llm.responses = [mock_return_json]
 
     state = empty_state.copy()
-    state["query_text"] = "我想去杭州玩2天，预算1500，喜欢自然风光，亲子出行"
+    state["query_text"] = "我想去杭州玩2天，预算1500，喜欢自然风光"
 
     update = collect_preference(state, llm=mock_llm)
 
-    assert update["stop_reason"] == "none"
     assert update["error"] is None
     assert "raw_preferences_text" in update
     assert len(update["trace"]) >0
@@ -35,9 +34,8 @@ def test_preference_collector_all_fields_ok(empty_state, mock_llm):
 def test_preference_collector_missing_fields_need_ask(empty_state, mock_llm):
     """case2 用户缺少字段，stop_reason=need_user_input，返回追问话术"""
     mock_return_json = json.dumps({
-        "has_all_required": False,
-        "missing_fields":["total_budget","travel_days"],
-        "ask_user_text":"请告诉我你的出行总预算和出行天数"
+        "is_complete": False,
+        "fail_reason":"缺乏出行总预算和出行天数，无法提取完整偏好信息",
     })
     mock_llm.responses = [mock_return_json]
 
@@ -45,9 +43,8 @@ def test_preference_collector_missing_fields_need_ask(empty_state, mock_llm):
     state["query_text"] = "我想去杭州旅游，带孩子"
 
     update = collect_preference(state, llm=mock_llm)
-    assert update["stop_reason"] == "need_user_input"
-    assert update["output_text"] == "请告诉我你的出行总预算和出行天数"
-    assert update["error"] is None
+    assert update["stop_reason"] == "missing_required_info"
+    assert update["fail_reason"] == "缺乏出行总预算和出行天数，无法提取完整偏好信息"
 
 def test_preference_collector_llm_broken_json(empty_state, mock_llm):
     """case3 LLM返回非法JSON，捕获异常 stop_reason=error"""

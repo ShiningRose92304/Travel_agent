@@ -24,7 +24,7 @@ class State(TypedDict):
     poi_list: List[Dict[str, Any]]
     route_list: Dict[str, Any]
     weather_info: Optional[Dict[str, Any]] # 目的地天气预报结果
-    budget_detail: Optional[List[Dict[str, Any]]] 
+    budget_detail: Optional[Dict[str, Any]] # 整趟旅程预算明细：daily_budget / total_budget / 各分类预算 / note / source / updated_at
     itinerary_draft: Optional[Dict[str,Any]]
     risks_and_alternatives: Optional[List[str]]
     user_confirmation_required: Optional[Dict[str, Any]]

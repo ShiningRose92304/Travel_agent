@@ -19,8 +19,10 @@ def budget_estimator(state: State) -> Dict[str, Any]:
     trace = state.get("trace") or []
     constraints_text = state.get("constraints_text") or {}
     member_info = constraints_text.get("member") or {}
+    time_info = constraints_text.get("time") or {}
+    travel_days = time_info.get("travel_days")
     budget = constraints_text.get("budget") or {}
-    user_max_budget = budget.get("total_budget", 0)
+    user_max_budget = budget.get("total_budget")  # None 表示用户未设预算上限
 
     if not route_list:
         update_state["error"] = "budget_estimator:没有规划路线，route_list为空"
@@ -34,23 +36,22 @@ def budget_estimator(state: State) -> Dict[str, Any]:
         return update_state
 
     try:
-        budget_detail = []
-        # route_list 现在是 Dict（唯一最佳路线）：包成单元素列表，兼容原有循环逻辑
-        routes = [route_list] if isinstance(route_list, dict) else route_list
-        for route in routes:
-            over_pay = ""  # 标记是否超出预算，记录理由
-            route_budget = calc_route_budget(route, poi_list, member_info=member_info)
-            if user_max_budget is not None:
-                if route_budget["total"][0] > user_max_budget:
-                    over_pay = "该路线最低花销超出用户预算范围"
-                if route_budget["total"][1] > user_max_budget:
-                    over_pay = "该路线最高花销超出用户预算范围"
-            budget_detail.append({
-                "route_id": route.get("route_id", "r0"),
-                "route_name": route.get("route_name", "最佳路线"),
-                "estimator": route_budget,
-                "over_pay": over_pay
-            })
+        # route_list 是唯一最佳路线（Dict）；预算明细改为 Dict[str, Any] 直接写入
+        budget_detail = calc_route_budget(
+            route_list,
+            poi_list,
+            member_info=member_info,
+            travel_days=travel_days,
+        )
+        # 额外保留字段：是否超出用户设定的预算上限
+        over_pay = ""
+        if user_max_budget is not None:
+            low, high = budget_detail["total_budget"]
+            if low > user_max_budget:
+                over_pay = "该路线最低花销超出用户预算范围"
+            elif high > user_max_budget:
+                over_pay = "该路线最高花销超出用户预算范围"
+        budget_detail["over_pay"] = over_pay
         update_state["budget_detail"] = budget_detail
         update_state["stop_reason"] = "none"
         trace.append({
@@ -58,6 +59,7 @@ def budget_estimator(state: State) -> Dict[str, Any]:
             "event": "success",
             "msg": "预算估算成功"
         })
+        update_state["trace"] = trace
     except Exception as e:
         print("=====节点异常详情=====", e)
         update_state["stop_reason"] = "error"
