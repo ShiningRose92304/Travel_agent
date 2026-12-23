@@ -57,7 +57,7 @@ def budget_estimator(state: State) -> Dict[str, Any]:
         trace.append({
             "node": "budget_estimator",
             "event": "success",
-            "msg": "预算估算成功"
+            "msg": f"预算估算成功:{budget_detail}"
         })
         update_state["trace"] = trace
     except Exception as e:

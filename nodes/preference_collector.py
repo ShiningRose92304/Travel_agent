@@ -51,11 +51,12 @@ def collect_preference(state: State,llm: BaseChatModel)->Dict[str,Any]:
         })
         resp=llm.invoke([
             SystemMessage(content=SYSTEM_PROMPT),
-            HumanMessage(content="f用户旅行需求描述：{query_text}")
+            HumanMessage(content=f"用户旅行需求描述：{query_text}")
         ])
         llm_output=json.loads(resp.content)
         is_complete=llm_output["is_complete"]
         fail_reason=llm_output["fail_reason"]
+        raw_preferences_text=llm_output["raw_preferences_text"]
         if not is_complete:
             # 走追问环节
             update_state["stop_reason"]="missing_required_info"
@@ -68,11 +69,11 @@ def collect_preference(state: State,llm: BaseChatModel)->Dict[str,Any]:
             update_state["output_text"]=fail_reason
             return
         else:
-            update_state["raw_preferences_text"]=query_text
+            update_state["raw_preferences_text"]=raw_preferences_text
             trace.append({
                 "node":"preference_collector",
                 "event":"end",
-                "msg":"所有必填字段都已收集完"
+                "msg":f"用户原始偏好文本收集成功：{raw_preferences_text}"
             })
             update_state["trace"]=trace
     except Exception as e:

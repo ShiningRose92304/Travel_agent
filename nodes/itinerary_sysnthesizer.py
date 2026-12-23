@@ -14,12 +14,15 @@ from state import State
 from typing import Dict,Any
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage
+from tools.route_api import format_route_for_llm
+from tools.budget_calc import format_budget_for_llm
 import json
 def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
     update_state:Dict[str,Any]={}
     constraints_text=state.get("constraints_text",{})
     route_list=state.get("route_list",[])
     budget_detail=state.get("budget_detail",{})
+    poi_list=state.get("poi_list",[])
     trace=state.get("trace",[])
     if not constraints_text:
         update_state["error"]=f"itinerary_synthesizer: 缺少用户结构化偏好输入"
@@ -42,6 +45,8 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
         update_state["trace"]=trace
         return update_state
     try:
+        route_text = format_route_for_llm(route_list, poi_list) or json.dumps(route_list, ensure_ascii=False)
+        budget_text = format_budget_for_llm(budget_detail, route_list, poi_list) or json.dumps(budget_detail, ensure_ascii=False)
         resp = llm.invoke([
           SystemMessage(content=SYSTEM_PROMPT),
           HumanMessage(content=f"""
@@ -49,31 +54,35 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
           {json.dumps(constraints_text, ensure_ascii=False)}
 
           【推荐行程方案】
-          {json.dumps(route_list, ensure_ascii=False)}
+          {route_text}
 
           【预算明细】
-          {json.dumps(budget_detail, ensure_ascii=False)}
+          {budget_text}
 
           请基于上面全部信息，生成一份完整旅行攻略。
           """)
         ])
-        itinerary_draft=json.loads(resp.content.strip())
-        update_state["itinerary_draft"]=itinerary_draft
+        content=resp.content.strip()
+        itinerary_draft=json.loads(content)
+        update_state["itinerary_draft"]={"content":content}
         update_state["output_text"]=itinerary_draft
         update_state["stop_reason"]="none"
         trace.append({
             "node":"itinerary_synthesizer",
             "event":"success",
-            "msg":"生成行程草稿成功"
+            "msg":f"生成行程草稿成功:{itinerary_draft}"
         })
         update_state["trace"]=trace
     except Exception as e:
+        resp_obj = locals().get("resp")
+        raw = repr(str(getattr(resp_obj, "content", "") or "")[:300])
+        print("=====节点异常详情=====", e, "LLM原始返回=", raw)
         update_state["error"]=f"itinerary_synthesizer: {str(e)}"
         update_state["stop_reason"]="error"
         trace.append({
             "node":"itinerary_synthesizer",
             "event":"error",
-            "msg":str(e)
+            "msg":f"{e}；LLM原始返回={raw}"
         })
         update_state["trace"]=trace
     return update_state

@@ -338,6 +338,124 @@ def calc_route_budget(
     }
 
 
+# ---------------------------------------------------------------- 面向 LLM 的自然语言输出
+_DAY_CN = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五",
+           6: "六", 7: "七", 8: "八", 9: "九", 10: "十"}
+BUDGET_LLM_HINT = (
+    "提示：以上预算仅为粗略参考，非实时价格，具体金额请用户自行核实；"
+    "未查询到真实价格的景点/餐饮/住宿未计入，请勿据此编造。"
+)
+
+
+def _day_label(day_no: int) -> str:
+    return f"第{_DAY_CN.get(day_no, str(day_no))}天"
+
+
+def _fmt_range(rng: Any, unverified: bool = False) -> str:
+    if not isinstance(rng, (list, tuple)) or len(rng) != 2:
+        return "价格待核实"
+    low, high = _as_float(rng[0]), _as_float(rng[1])
+    if unverified and low == 0 and high == 0:
+        return "价格待核实（暂未计入）"
+    return _fmt((low, high))
+
+
+def _names_from_counted(counted: List[str], label: str) -> List[str]:
+    """在没有 poi_list 时，从 counted 文本里兜底提取景点/餐饮名称。"""
+    names: List[str] = []
+    pattern = re.compile(r"^" + label + r"\s+(.+)$")
+    for item in counted or []:
+        match = pattern.match(_as_text(item))
+        if not match:
+            continue
+        name = re.sub(r"\(\S+\)\s*[\d.]+-[\d.]+元$", "", match.group(1)).strip()
+        if name:
+            names.append(name)
+    return _dedupe(names)
+
+
+def format_budget_for_llm(
+    budget_detail: Dict[str, Any],
+    route: Optional[Dict[str, Any]] = None,
+    poi_list: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    """把整趟旅程预算转成给 LLM 阅读的按天自然语言描述，作为 LLM 输入。
+
+    只保留按天分类消费范围与粗略参考提示，去掉 counted / note 等冗余字段以压缩 token。
+
+    :param budget_detail: calc_route_budget 的返回值
+    :param route: 可选，generate_route 的返回值，用于按天列出景点/餐饮名称
+    :param poi_list: 可选，poi_api.search_poi 的返回值，配合 route 识别 POI 类别与名称
+    :return: 按天叙述 + 合计 + 粗略参考提示
+    """
+    if not isinstance(budget_detail, dict):
+        return ""
+    daily = budget_detail.get("daily_budget") or []
+    if not isinstance(daily, list) or not daily:
+        return ""
+
+    index = _poi_index(poi_list)
+    plan = []
+    if isinstance(route, dict):
+        maybe_plan = route.get("daily_plan") or route.get("day_plan") or []
+        if isinstance(maybe_plan, list):
+            plan = maybe_plan
+    plan_by_day = {
+        _positive_int(d.get("day"), i + 1): d
+        for i, d in enumerate(plan) if isinstance(d, dict)
+    }
+
+    note = _as_text(budget_detail.get("note"))
+    lines: List[str] = []
+    for i, day in enumerate(daily):
+        if not isinstance(day, dict):
+            continue
+        day_no = _positive_int(day.get("day"), i + 1)
+        cats = day.get("categories") or {}
+        counted = day.get("counted") or []
+        counted_text = "；".join(_as_text(c) for c in counted)
+        unverified = "无法查询到" in note or "价格待核实" in counted_text
+
+        sight_names, food_names = [], []
+        day_plan = plan_by_day.get(day_no) or {}
+        for pid in day_plan.get("selected_poi_ids") or []:
+            poi = index.get(_as_text(pid))
+            if not isinstance(poi, dict):
+                continue
+            cat = _category_of(poi)
+            if cat == "sight":
+                sight_names.append(_poi_name(poi))
+            elif cat == "food":
+                food_names.append(_poi_name(poi))
+        if not sight_names:
+            sight_names = _names_from_counted(counted, "景点")
+        if not food_names:
+            food_names = _names_from_counted(counted, "餐饮")
+
+        sight_desc = "、".join(sight_names) if sight_names else "景点"
+        food_desc = "、".join(food_names) if food_names else "餐饮"
+        sight_rng = _fmt_range(cats.get("sight"), unverified)
+        food_rng = _fmt_range(cats.get("food"), unverified)
+        acc_rng = _fmt_range(cats.get("accommodation"), unverified)
+        trans_rng = _fmt_range(cats.get("transport"))
+        total_rng = _fmt_range(day.get("total"))
+
+        lines.append(
+            f"{_day_label(day_no)}：在{sight_desc}游玩消费范围{sight_rng}，"
+            f"在{food_desc}吃饭消费范围{food_rng}，"
+            f"住宿消费范围{acc_rng}，交通消费范围{trans_rng}；"
+            f"当日合计{total_rng}。"
+        )
+
+    if not lines:
+        return ""
+    total = budget_detail.get("total_budget")
+    if isinstance(total, (list, tuple)) and len(total) == 2:
+        lines.append(f"整趟旅程预算合计{_fmt_range(total)}。")
+    lines.append(BUDGET_LLM_HINT)
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
     import json
 

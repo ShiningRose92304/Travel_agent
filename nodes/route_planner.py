@@ -57,8 +57,7 @@ def route_planner(state: State) -> Dict[str, Any]:
         trace.append({
             "node": "route_planner",
             "event": "success",
-            "msg": f"路线规划成功：{route_list.get('route_name', '最佳路线')}，"
-                   f"共{len(route_list.get('day_plan', []))}天"
+            "msg": f"路线规划成功：{route_list}"
         })
         update_state["trace"] = trace
     except Exception as e:

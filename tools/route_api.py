@@ -542,6 +542,104 @@ def generate_route(
     }
 
 
+# ---------------------------------------------------------------- 面向 LLM 的自然语言输出
+_TRANSPORT_VERB = {
+    "步行": "步行",
+    "打车": "打车",
+    "地铁": "坐地铁",
+    "公交": "坐公交",
+    "共享单车": "骑共享单车",
+    "none": "",
+}
+_TIME_PREFIX = ("", "中午", "下午", "傍晚", "晚上")
+_DAY_CN = {1: "一", 2: "二", 3: "三", 4: "四", 5: "五",
+           6: "六", 7: "七", 8: "八", 9: "九", 10: "十"}
+
+
+def _day_label(day_no: int) -> str:
+    return f"第{_DAY_CN.get(day_no, str(day_no))}天"
+
+
+def format_route_for_llm(
+    route: Dict[str, Any],
+    poi_list: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    """把整趟旅程最佳路线转成给 LLM 阅读的按天自然语言描述，作为 LLM 输入。
+
+    只保留行程主线（去掉 legs / daily_route 等重复字段与冗余 note），大幅压缩 token。
+
+    :param route: generate_route 的返回值（含 daily_plan / day_plan）
+    :param poi_list: 可选，用于识别 POI 是景点还是餐饮，补充「游玩/吃饭」等动词
+    :return: 按天叙述的字符串，例如
+             第一天：从XX酒店出发，打车到XX景区游玩，中午步行到附近XX吃饭，...，晚上打车返回XX酒店。
+    """
+    if not isinstance(route, dict):
+        return ""
+    plan = route.get("daily_plan") or route.get("day_plan") or []
+    if not isinstance(plan, list) or not plan:
+        return ""
+
+    cat_index: Dict[str, str] = {}
+    for poi in poi_list or []:
+        if not isinstance(poi, dict):
+            continue
+        cat = _category_of(poi)
+        for key in (_poi_id(poi, 0), _poi_name(poi)):
+            if key and key not in cat_index:
+                cat_index[key] = cat
+
+    lines: List[str] = []
+    for day in plan:
+        if not isinstance(day, dict):
+            continue
+        day_no = _positive_int(day.get("day"), len(lines) + 1)
+        hotel_id = _as_text(day.get("hotel_id"))
+        hotel_name = _as_text(day.get("hotel_name")) or "酒店"
+        stops = day.get("daily_route") or []
+        if not isinstance(stops, list) or not stops:
+            lines.append(f"{_day_label(day_no)}：当日无明确行程安排。")
+            continue
+
+        start_name = _as_text(stops[0].get("poi_name")) or hotel_name
+        parts = [f"从{start_name}出发"]
+        last_seg = len(stops) - 2
+
+        for i in range(len(stops) - 1):
+            cur = stops[i] if isinstance(stops[i], dict) else {}
+            nxt = stops[i + 1] if isinstance(stops[i + 1], dict) else {}
+            dest_name = _as_text(nxt.get("poi_name")) or "未知地点"
+            dest_id = _as_text(nxt.get("poi_id"))
+            cat = cat_index.get(dest_id) or cat_index.get(dest_name)
+
+            is_hotel = (
+                (hotel_id and dest_id == hotel_id)
+                or dest_name == hotel_name
+                or cat == "accommodation"
+                or "当日终点" in _as_text(nxt.get("note"))
+            )
+            verb = _TRANSPORT_VERB.get(_as_text(cur.get("transport")), "")
+            if is_hotel:
+                action = f"返回{dest_name}"
+            elif cat == "food":
+                action = f"到附近{dest_name}吃饭"
+            elif cat == "sight":
+                action = f"到{dest_name}游玩"
+            else:
+                action = f"到{dest_name}"
+
+            phrase = f"{verb}{action}" if verb else action
+            prefix = _TIME_PREFIX[i] if i < len(_TIME_PREFIX) else ""
+            if i == last_seg and not prefix:
+                prefix = "晚上"
+            parts.append(
+                phrase if (i == 0 or not prefix) else f"{prefix}{phrase}"
+            )
+
+        lines.append(f"{_day_label(day_no)}：" + "，".join(parts) + "。")
+
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
     demo_pois = [
         {"poi_id": "s1", "name": "西湖", "category": "sight",

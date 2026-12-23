@@ -32,7 +32,7 @@ def poi_searcher(state: State)->Dict[str,Any]:
         trace.append({
             "node":"poi_searcher",
             "event":"success",
-            "msg":"poi搜索成功"
+            "msg":f"poi搜索成功:{poi_list}"
         })
         update_state["trace"]=trace
     except Exception as e:
