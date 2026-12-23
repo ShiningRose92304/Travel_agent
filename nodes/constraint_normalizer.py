@@ -9,6 +9,7 @@ from state import State
 from typing import Dict,Any
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_core.language_models import BaseChatModel
+from tools.llm_cost import record_llm_usage
 SYSTEM_PROMPT="""
 你是旅行Agent的约束归一处理器，拿到用户自然语言描述提取为结构化JSON
 
@@ -64,20 +65,21 @@ def constraint_normalizer(state: State,llm: BaseChatModel)-> Dict[str,Any]:
     try:
         trace.append({
             "node":"constraint_normalizer",
-            "event":"start",
+            "event":"llm_start",
             "step": curr_step,
-            "raw_preferences_text":raw_preferences_text
+            "args":f"入参：用户原始偏好文本：{raw_preferences_text}"
         })
         resp=llm.invoke([
             SystemMessage(content=SYSTEM_PROMPT),
             HumanMessage(content=raw_preferences_text)
         ])
+        record_llm_usage(resp, "constraint_normalizer", trace)
         constraint=json.loads(resp.content.strip())
         update_state["constraints_text"]=constraint
         trace.append({
             "node":"constraint_normalizer",
-            "event":"success",
-            "parsed_constraints":constraint
+            "event":"llm_end",
+            "parsed_constraints":f"出参：偏好结构化文本：{constraint}"
         })
     except Exception as e:
         print("=====节点异常详情=====", e)

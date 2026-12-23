@@ -18,6 +18,7 @@ from nodes.route_planner import route_planner
 from nodes.budget_estimator import budget_estimator
 # 注意：磁盘文件名是 itinerary_sysnthesizer.py（拼写如此），函数名是 itinerary_synthesizer
 from nodes.itinerary_sysnthesizer import itinerary_synthesizer
+from tools.llm_cost import summarize_usage
 
 load_dotenv()
 
@@ -190,3 +191,5 @@ if __name__ == "__main__":
     print(json.dumps(result.get("output_text"), ensure_ascii=False, indent=2))
     print("=== 执行轨迹 ===")
     print(json.dumps(result.get("trace", []), ensure_ascii=False, indent=2))
+    print("=== LLM 用量汇总（按节点） ===")
+    print(json.dumps(summarize_usage(result.get("trace", [])), ensure_ascii=False, indent=2))

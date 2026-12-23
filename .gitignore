@@ -1,5 +1,35 @@
-/.env
-/.mypy_cache
-/.pytest_cache
-/venv
-/__pycache__
+# ---------- 敏感信息（最高优先级）----------
+.env
+.env.*
+!.env.example          # 允许提交脱敏模板
+
+# ---------- Python 缓存 / 编译产物 ----------
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# ---------- 虚拟环境 ----------
+venv/
+.venv/
+env/
+ENV/
+
+# ---------- 打包产物 ----------
+build/
+dist/
+*.egg-info/
+
+# ---------- 编辑器 / 系统 ----------
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---------- 运行日志与本地输出 ----------
+*.log

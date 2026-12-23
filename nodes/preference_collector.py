@@ -3,6 +3,7 @@ from state import State
 from typing import Dict,Any
 from langchain_core.messages import SystemMessage,HumanMessage
 from langchain_core.language_models import BaseChatModel
+from tools.llm_cost import record_llm_usage
 REQUIRED_FIELDS=[
     "destination",
     "total_budget",
@@ -44,15 +45,16 @@ def collect_preference(state: State,llm: BaseChatModel)->Dict[str,Any]:
     try:
         trace.append({
             "node":"preference_collector",
-            "event":"start",
+            "event":"llm_start",
             "step": curr_step,
-            "query_text":query_text,
+            "args":f"入参：用户需求和偏好：{query_text}",
             "raw_preferences_exist":raw_preferences_text is not None
         })
         resp=llm.invoke([
             SystemMessage(content=SYSTEM_PROMPT),
             HumanMessage(content=f"用户旅行需求描述：{query_text}")
         ])
+        record_llm_usage(resp, "preference_collector", trace)
         llm_output=json.loads(resp.content)
         is_complete=llm_output["is_complete"]
         fail_reason=llm_output["fail_reason"]
@@ -72,8 +74,8 @@ def collect_preference(state: State,llm: BaseChatModel)->Dict[str,Any]:
             update_state["raw_preferences_text"]=raw_preferences_text
             trace.append({
                 "node":"preference_collector",
-                "event":"end",
-                "msg":f"用户原始偏好文本收集成功：{raw_preferences_text}"
+                "event":"llm_end",
+                "msg":f"出参：用户原始偏好文本收集成功：{raw_preferences_text}"
             })
             update_state["trace"]=trace
     except Exception as e:

@@ -16,6 +16,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage
 from tools.route_api import format_route_for_llm
 from tools.budget_calc import format_budget_for_llm
+from tools.llm_cost import record_llm_usage
 import json
 def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
     update_state:Dict[str,Any]={}
@@ -45,8 +46,17 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
         update_state["trace"]=trace
         return update_state
     try:
+        
         route_text = format_route_for_llm(route_list, poi_list) or json.dumps(route_list, ensure_ascii=False)
         budget_text = format_budget_for_llm(budget_detail, route_list, poi_list) or json.dumps(budget_detail, ensure_ascii=False)
+        args_text=f"""入参：用户偏好结构化文本：{constraints_text}
+路线列表：{route_text}
+预算明细：{budget_text}"""
+        trace.append({
+                    "node":"itinerary_synthesizer",
+                    "event":"llm_start",
+                    "args":args_text
+                })
         resp = llm.invoke([
           SystemMessage(content=SYSTEM_PROMPT),
           HumanMessage(content=f"""
@@ -62,6 +72,7 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
           请基于上面全部信息，生成一份完整旅行攻略。
           """)
         ])
+        record_llm_usage(resp, "itinerary_synthesizer", trace)
         content=resp.content.strip()
         itinerary_draft=json.loads(content)
         update_state["itinerary_draft"]={"content":content}
