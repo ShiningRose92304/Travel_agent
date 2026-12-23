@@ -4,14 +4,14 @@
 
 ## 核心特点
 
-| 特点 | 说明 |
-| --- | --- |
-| **六节点确定性流水线** | 基于 LangGraph 的条件边按固定顺序串联 6 个业务节点；未安装 LangGraph 时自动降级为等价的顺序执行，无需改动业务代码 |
-| **LLM 与工具各司其职** | LLM 只负责「信息校验 / 结构化抽取 / 文案撰写」三类语言任务；POI 搜索、路线编排、预算计算全部由高德 API 与确定性算法完成，从源头抑制幻觉 |
-| **严禁编造** | 攻略撰写强制「只使用提供的信息」；预算查不到 POI 真实价格时不虚构数字，改以 `note` 提示用户自行核实，并给出「粗略估算」声明 |
-| **面向真实出行约束** | 天数、人数、特殊人群（老人/小孩/孕妇/轮椅）、住宿房型、恶劣天气交通升级、预算上限超支提示均纳入计算；全程只定一家酒店，避免频繁搬运行李 |
-| **全链路可观测** | `State.trace` 记录每个节点的入参、出参、命中与异常；`tools/llm_cost.py` 按节点统计 token 与费用（含缓存命中、DeepSeek 峰谷计价），运行结束打印汇总 |
-| **强兜底与早停** | 每个节点都有输入缺失 / 异常分支，写入 `stop_reason` 与 `error` 后立即沿 `stop` 边终止；`workflow.py` 对 LLM 输出的字段别名（如 `member_info`/`total_members`）做兼容归一 |
+| 特点                   | 说明                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **六节点确定性流水线** | 基于 LangGraph 的条件边按固定顺序串联 6 个业务节点；未安装 LangGraph 时自动降级为等价的顺序执行，无需改动业务代码                                                        |
+| **LLM 与工具各司其职** | LLM 只负责「信息校验 / 结构化抽取 / 文案撰写」三类语言任务；POI 搜索、路线编排、预算计算全部由高德 API 与确定性算法完成，从源头抑制幻觉                                  |
+| **严禁编造**           | 攻略撰写强制「只使用提供的信息」；预算查不到 POI 真实价格时不虚构数字，改以 `note` 提示用户自行核实，并给出「粗略估算」声明                                              |
+| **面向真实出行约束**   | 天数、人数、特殊人群（老人/小孩/孕妇/轮椅）、住宿房型、恶劣天气交通升级、预算上限超支提示均纳入计算；全程只定一家酒店，避免频繁搬运行李                                  |
+| **全链路可观测**       | `State.trace` 记录每个节点的入参、出参、命中与异常；`tools/llm_cost.py` 按节点统计 token 与费用（含缓存命中、DeepSeek 峰谷计价），运行结束打印汇总                       |
+| **强兜底与早停**       | 每个节点都有输入缺失 / 异常分支，写入 `stop_reason` 与 `error` 后立即沿 `stop` 边终止；`workflow.py` 对 LLM 输出的字段别名（如 `member_info`/`total_members`）做兼容归一 |
 
 ## 工作流程
 
@@ -50,14 +50,14 @@
 
 ## 核心功能与工具
 
-| 能力 | 节点 | 工具函数 | 用途 |
-| --- | --- | --- | --- |
-| POI 点位搜索 | `poi_searcher` | `tools/poi_api.py::search_poi` | 高德地理编码 + 周边检索景点/餐饮/住宿；按偏好标签加权评分、分类并按评分降序返回 |
-| 路线规划 | `route_planner` | `tools/route_api.py::generate_route` | 基于 POI 与天数，以「评分 - 距离惩罚」择优，生成每日行程与分段交通方式（步行/共享单车/公交地铁/打车） |
-| 预算估算 | `budget_estimator` | `tools/budget_calc.py::calc_route_budget` | 计算每日与总计的景点/餐饮/住宿/交通预算区间，按人数安排房间，输出 `over_pay` 与 `note` |
-| 偏好收集与约束归一 | `preference_collector`、`constraint_normalizer` | LLM Prompt + `tools/llm_cost.py::record_llm_usage` | 必填项校验、无效信息过滤、自然语言转结构化 JSON |
-| 攻略生成 | `itinerary_synthesizer` | `format_route_for_llm` / `format_budget_for_llm` | 将路线与预算格式化后交由 LLM 汇总成文 |
-| 成本观测 | 全局 | `tools/llm_cost.py::summarize_usage` | 按节点汇总 LLM 调用次数、token 与估算费用 |
+| 能力               | 节点                                            | 工具函数                                           | 用途                                                                                                  |
+| ------------------ | ----------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| POI 点位搜索       | `poi_searcher`                                  | `tools/poi_api.py::search_poi`                     | 高德地理编码 + 周边检索景点/餐饮/住宿；按偏好标签加权评分、分类并按评分降序返回                       |
+| 路线规划           | `route_planner`                                 | `tools/route_api.py::generate_route`               | 基于 POI 与天数，以「评分 - 距离惩罚」择优，生成每日行程与分段交通方式（步行/共享单车/公交地铁/打车） |
+| 预算估算           | `budget_estimator`                              | `tools/budget_calc.py::calc_route_budget`          | 计算每日与总计的景点/餐饮/住宿/交通预算区间，按人数安排房间，输出 `over_pay` 与 `note`                |
+| 偏好收集与约束归一 | `preference_collector`、`constraint_normalizer` | LLM Prompt + `tools/llm_cost.py::record_llm_usage` | 必填项校验、无效信息过滤、自然语言转结构化 JSON                                                       |
+| 攻略生成           | `itinerary_synthesizer`                         | `format_route_for_llm` / `format_budget_for_llm`   | 将路线与预算格式化后交由 LLM 汇总成文                                                                 |
+| 成本观测           | 全局                                            | `tools/llm_cost.py::summarize_usage`               | 按节点汇总 LLM 调用次数、token 与估算费用                                                             |
 
 ## 文件结构
 
@@ -121,4 +121,4 @@ pytest tests/unit/test_constraint_normalizer.py -v     # 单个节点测试
 
 ## 当前阶段与后续方向
 
-当前为 **MVP 版本**：固定六节点顺序执行、信息缺失最多追问一轮、预算为粗略区间估算。预留的 `safety_reviewer`（人工审核）、`output_formatter`（输出格式化）、`weather_api`（天气接入）、`eval/`（评测集）为后续迭代方向。
+当前为 **MVP 版本**：固定六节点顺序执行、信息缺失最多追问一轮、预算为粗略区间估算。预留的 `safety_reviewer`（人工审核）、接入简易前端界面沟通前后端为后续迭代方向。
