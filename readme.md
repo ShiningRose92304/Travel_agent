@@ -121,4 +121,4 @@ pytest tests/unit/test_constraint_normalizer.py -v     # 单个节点测试
 
 ## 当前阶段与后续方向
 
-当前为 **MVP 版本**：固定六节点顺序执行、信息缺失最多追问一轮、预算为粗略区间估算。预留的 `safety_reviewer`（人工审核）、`output_formatter`（输出格式化）、`weather_api`（天气接入）、`eval/`（评测集）为后续迭代方向。
+当前为 **MVP 版本**：固定六节点顺序执行、信息缺失最多追问一轮、预算为粗略区间估算。预留的 `safety_reviewer`（人工审核）、接入简易前端界面沟通前后端为后续迭代方向。
