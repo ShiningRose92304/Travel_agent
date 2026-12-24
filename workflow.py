@@ -56,7 +56,7 @@ def initial_state(query_text: str) -> State:
 
 
 def _with_llm(fn, llm: BaseChatModel) -> Callable[[State], Dict[str, Any]]:
-    """把 (state, llm) 签名的节点适配成 LangGraph 的 (state) 签名。"""
+    """LangGraph的node入参只允许传State，于是做重新适配"""
     def node(state: State) -> Dict[str, Any]:
         return fn(state, llm)
     return node
@@ -131,6 +131,7 @@ def build_workflow(llm: BaseChatModel):
 
     graph.set_entry_point("preference_collector")
     for current, nxt in NODE_ORDER:
+        # 当前节点，路由判断函数，条件边
         graph.add_conditional_edges(
             current, _route_after, {"continue": nxt, "stop": END}
         )

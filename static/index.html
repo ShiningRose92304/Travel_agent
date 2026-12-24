@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <link rel="icon" href="data:,">
+
+    <style>
+        body {
+            margin: 0;
+            font-family: system-ui, "Microsoft YaHei", sans-serif;
+            background: #f0f2f5;
+            color: #1f2937;
+        }
+
+        /* 居中卡片容器，留出上下左右边距 */
+        .container {
+            max-width: 900px;
+            margin: 24px auto;
+            background: #fff;
+            border-radius: 14px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, .08);
+            overflow: hidden;
+        }
+
+        .header {
+            padding: 14px 20px;
+            background: linear-gradient(135deg, #2563eb, #4f46e5);
+            color: #fff;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        #chat-box {
+            height: 70vh;
+            overflow-y: auto;
+            padding: 20px;
+        }
+
+        .msg {
+            max-width: 78%;
+            margin: 10px 0;
+            padding: 10px 14px;
+            border-radius: 12px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+            animation: fadeIn .25s ease;
+        }
+
+        .user {
+            margin-left: auto;
+            background: #2563eb;
+            color: #fff;
+            border-bottom-right-radius: 4px;
+        }
+
+        .agent {
+            margin-right: auto;
+            background: #f2f4f7;
+            border-bottom-left-radius: 4px;
+        }
+
+        /* 等待中的呼吸动画，避免被动空白等待 */
+        .msg.loading {
+            animation: pulse 1.4s ease-in-out infinite;
+            color: #6b7280;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(6px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: .45;
+            }
+        }
+
+        #input-area {
+            display: flex;
+            gap: 10px;
+            padding: 14px 20px;
+            border-top: 1px solid #eee;
+        }
+
+        #input {
+            flex: 1;
+            padding: 10px 14px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+        }
+
+        #input:focus {
+            border-color: #2563eb;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            background: #2563eb;
+            color: #fff;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        button:disabled {
+            background: #93c5fd;
+            cursor: not-allowed;
+        }
+
+        /* Markdown 排版样式 */
+        .msg h1,
+        .msg h2,
+        .msg h3,
+        .msg h4 {
+            margin: 10px 0 4px;
+            line-height: 1.4;
+        }
+
+        .msg h1 {
+            font-size: 1.4em;
+        }
+
+        .msg h2 {
+            font-size: 1.2em;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 4px;
+        }
+
+        .msg h3 {
+            font-size: 1.1em;
+        }
+
+        .msg p {
+            margin: 6px 0;
+        }
+
+        .msg ul {
+            margin: 6px 0;
+            padding-left: 22px;
+        }
+
+        .msg blockquote {
+            margin: 6px 0;
+            padding: 4px 10px;
+            border-left: 3px solid #ccc;
+            color: #555;
+        }
+
+        .msg hr {
+            border: none;
+            border-top: 1px solid #ddd;
+            margin: 10px 0;
+        }
+
+        .msg table {
+            border-collapse: collapse;
+            margin: 8px 0;
+            width: 100%;
+        }
+
+        .msg th,
+        .msg td {
+            border: 1px solid #ddd;
+            padding: 4px 8px;
+            text-align: left;
+        }
+
+        .msg th {
+            background: #eef2ff;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">旅行小助手</div>
+        <div id="chat-box"></div>
+        <div id="input-area">
+            <input id="input" placeholder="输入您的旅行需求..." />
+            <button id="send">发送</button>
+        </div>
+    </div>
+
+    <script>
+        const input = document.getElementById("input");
+        const sendBtn = document.getElementById("send");
+        const chatBox = document.getElementById("chat-box");
+
+        // 欢迎语 / 使用说明
+        const WELCOME_TEXT =
+            "你好呀，我是您的旅行小助手，可以为您打造专属的旅游攻略~\n\n" +
+            "只要告诉我下面这几项信息，我就能帮您规划一份完整行程：\n" +
+            "• 目的地（如：杭州）\n" +
+            "• 出行天数（如：3天）\n" +
+            "• 出行人数（如：2人）\n" +
+            "• 总预算（如：3000元）\n" +
+            "• 偏好（如：自然风光、美食）\n\n" +
+            "举个例子：我想去杭州玩3天，2个人，预算3000元，喜欢自然风光和美食\n\n" +
+            "准备好就告诉我您的旅行计划吧~";
+
+        // 等待提示语
+        const LOADING_TEXT = "正在为您定制专属旅游攻略，请耐心等候 1-2 分钟~";
+
+        // 新增聊天气泡框
+        function appendBubble(role, text) {
+            const div = document.createElement("div");
+            div.className = "msg " + role;
+            div.textContent = text;
+            chatBox.appendChild(div);
+            chatBox.scrollTop = chatBox.scrollHeight;
+            return div;
+        }
+
+        // 页面加载时展示默认欢迎气泡
+        appendBubble("agent", WELCOME_TEXT);
+
+        // 转义 HTML，防止 LLM 输出里的特殊字符破坏页面
+        function escapeHtml(s) {
+            return s.replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        // 行内格式：**加粗**、`代码`
+        function inlineFormat(s) {
+            return escapeHtml(s)
+                .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+                .replace(/`(.+?)`/g, "<code>$1</code>");
+        }
+
+        // 基础 Markdown -> HTML（逐行解析）
+        function renderMarkdown(md) {
+            const lines = md.split("\n");
+            const out = [];
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trimEnd();
+                const trimmed = line.trim();
+
+                // 表格：本行是 |...| 且下一行是 |---|---| 分隔行
+                if (/^\|.*\|$/.test(trimmed) &&
+                    i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
+                    const head = trimmed.slice(1, -1).split("|").map(c => inlineFormat(c.trim()));
+                    out.push("<table><thead><tr>" + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>");
+                    i += 2;
+                    while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) {
+                        const row = lines[i].trim().slice(1, -1).split("|").map(c => inlineFormat(c.trim()));
+                        out.push("<tr>" + row.map(c => "<td>" + c + "</td>").join("") + "</tr>");
+                        i++;
+                    }
+                    i--;
+                    out.push("</tbody></table>");
+                    continue;
+                }
+
+                const h = line.match(/^(#{1,6})\s+(.*)$/);
+                if (h) {
+                    const level = h[1].length;
+                    out.push(`<h${level}>${inlineFormat(h[2])}</h${level}>`);
+                } else if (/^---+$/.test(trimmed)) {
+                    out.push("<hr>");
+                } else if (/^>\s?/.test(trimmed)) {
+                    out.push(`<blockquote>${inlineFormat(trimmed.replace(/^>\s?/, ""))}</blockquote>`);
+                } else if (/^[-*]\s/.test(trimmed)) {
+                    out.push(`<li>${inlineFormat(trimmed.replace(/^[-*]\s/, ""))}</li>`);
+                } else if (trimmed !== "") {
+                    out.push(`<p>${inlineFormat(line)}</p>`);
+                }
+            }
+            return out.join("").replace(/(<li>[\s\S]*?<\/li>)+/g, m => "<ul>" + m + "</ul>");
+        }
+
+        // 发起聊天请求
+        function send() {
+            const text = input.value.trim();
+            if (!text || sendBtn.disabled) return;
+
+            appendBubble("user", text);
+            input.value = "";
+
+            // AI 气泡先显示等待提示，避免空白等待
+            const bubble = appendBubble("agent", LOADING_TEXT);
+            bubble.classList.add("loading");
+            sendBtn.disabled = true;
+            input.disabled = true;
+
+            let fullText = "";
+            let gotFirstChunk = false;
+
+            // 收到结束/异常时恢复输入状态
+            function finish() {
+                bubble.classList.remove("loading");
+                sendBtn.disabled = false;
+                input.disabled = false;
+            }
+
+            const es = new EventSource("/chat?query=" + encodeURIComponent(text));
+            es.onmessage = (e) => {
+                if (e.data === "[DONE]") {
+                    es.close();
+                    finish();
+                    if (!gotFirstChunk) bubble.textContent = "抱歉，本次未能生成攻略，请重试~";
+                    else bubble.innerHTML = renderMarkdown(fullText);
+                    chatBox.scrollTop = chatBox.scrollHeight;
+                    return;
+                }
+                if (e.data.startsWith("[ERROR]")) {
+                    es.close();
+                    finish();
+                    bubble.textContent = fullText + "\n" + e.data;
+                    chatBox.scrollTop = chatBox.scrollHeight;
+                    return;
+                }
+                // 收到第一个分片时清掉等待提示，开始打字机输出
+                if (!gotFirstChunk) {
+                    gotFirstChunk = true;
+                    bubble.classList.remove("loading");
+                    bubble.textContent = "";
+                }
+                fullText += e.data;
+                bubble.textContent = fullText;
+                chatBox.scrollTop = chatBox.scrollHeight;
+            };
+            es.onerror = () => {
+                es.close();
+                finish();
+                bubble.textContent = fullText + "\n[连接异常]";
+            };
+        }
+
+        sendBtn.onclick = send;
+        input.onkeydown = (e) => { if (e.key === "Enter") send(); };
+    </script>
+</body>
+
+</html>

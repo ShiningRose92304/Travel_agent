@@ -73,9 +73,10 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
           """)
         ])
         record_llm_usage(resp, "itinerary_synthesizer", trace)
-        content=resp.content.strip()
-        itinerary_draft=json.loads(content)
-        update_state["itinerary_draft"]={"content":content}
+        # 拿到普通文本数据
+        # 只有当llm生成json交给python，才需要json.loads转换一下
+        itinerary_draft=resp.content.strip()
+        update_state["itinerary_draft"]={"content":itinerary_draft}
         update_state["output_text"]=itinerary_draft
         update_state["stop_reason"]="none"
         trace.append({
@@ -88,6 +89,7 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
         resp_obj = locals().get("resp")
         raw = repr(str(getattr(resp_obj, "content", "") or "")[:300])
         print("=====节点异常详情=====", e, "LLM原始返回=", raw)
+        update_state["output_text"]=f"旅行agent内部错误，无法为您生成旅行攻略"
         update_state["error"]=f"itinerary_synthesizer: {str(e)}"
         update_state["stop_reason"]="error"
         trace.append({
