@@ -140,7 +140,7 @@ def build_workflow(llm: BaseChatModel):
 
 
 def _run_plain(state: State, llm: BaseChatModel) -> State:
-    """无 langgraph 时的等价顺序执行。"""
+    """无 langgraph 时，模拟langgraph。"""
     steps = [
         _with_llm(_collect_preference_node, llm),
         _with_llm(_constraint_node, llm),
@@ -148,6 +148,27 @@ def _run_plain(state: State, llm: BaseChatModel) -> State:
         route_planner,
         budget_estimator,
         _with_llm(itinerary_synthesizer, llm),
+    ]
+    for step in steps:
+        update = step(state)
+        if not update:
+            break
+        state.update(update)
+        if state.get("stop_reason") not in (None, "none"):
+            break
+        state["curr_iterator"] = state.get("curr_iterator", 0) + 1
+    return state
+
+def run_until_before_last(query_text: str, llm: Optional[BaseChatModel] = None) -> State:
+    """对标_run_plain，区别是少了itinerary_synthesizer节点。"""
+    llm = llm or make_llm()
+    state = initial_state(query_text)
+    steps = [
+        _with_llm(_collect_preference_node, llm),
+        _with_llm(_constraint_node, llm),
+        poi_searcher,
+        route_planner,
+        budget_estimator,
     ]
     for step in steps:
         update = step(state)
@@ -180,6 +201,8 @@ def run(query_text: str, llm: Optional[BaseChatModel] = None) -> State:
     if _HAS_LANGGRAPH:
         return build_workflow(llm).invoke(state)
     return _run_plain(state, llm)
+
+
 
 
 if __name__ == "__main__":

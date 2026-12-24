@@ -11,13 +11,44 @@ SYSTEM_PROMPT = """
 2、输出结构清晰，可读性强。
 """
 from state import State
-from typing import Dict,Any
+from typing import Dict, Any, Iterator
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage
 from tools.route_api import format_route_for_llm
 from tools.budget_calc import format_budget_for_llm
 from tools.llm_cost import record_llm_usage
 import json
+
+
+def _build_messages(state: State):
+    """invoke 版与 stream 版共用的 prompt 构造，避免两处提示词不一致。"""
+    constraints_text = state.get("constraints_text", {})
+    route_list = state.get("route_list", [])
+    budget_detail = state.get("budget_detail", {})
+    poi_list = state.get("poi_list", [])
+    route_text = format_route_for_llm(route_list, poi_list) or json.dumps(route_list, ensure_ascii=False)
+    budget_text = format_budget_for_llm(budget_detail, route_list, poi_list) or json.dumps(budget_detail, ensure_ascii=False)
+    args_text = f"""入参：用户偏好结构化文本：{constraints_text}
+路线列表：{route_text}
+预算明细：{budget_text}"""
+    messages = [
+        SystemMessage(content=SYSTEM_PROMPT),
+        HumanMessage(content=f"""
+        【用户偏好与约束】
+        {json.dumps(constraints_text, ensure_ascii=False)}
+
+        【推荐行程方案】
+        {route_text}
+
+        【预算明细】
+        {budget_text}
+
+        请基于上面全部信息，生成一份完整旅行攻略。
+        """)
+    ]
+    return args_text, messages
+
+
 def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
     update_state:Dict[str,Any]={}
     constraints_text=state.get("constraints_text",{})
@@ -46,32 +77,13 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
         update_state["trace"]=trace
         return update_state
     try:
-        
-        route_text = format_route_for_llm(route_list, poi_list) or json.dumps(route_list, ensure_ascii=False)
-        budget_text = format_budget_for_llm(budget_detail, route_list, poi_list) or json.dumps(budget_detail, ensure_ascii=False)
-        args_text=f"""入参：用户偏好结构化文本：{constraints_text}
-路线列表：{route_text}
-预算明细：{budget_text}"""
+        args_text, messages = _build_messages(state)
         trace.append({
                     "node":"itinerary_synthesizer",
                     "event":"llm_start",
                     "args":args_text
                 })
-        resp = llm.invoke([
-          SystemMessage(content=SYSTEM_PROMPT),
-          HumanMessage(content=f"""
-          【用户偏好与约束】
-          {json.dumps(constraints_text, ensure_ascii=False)}
-
-          【推荐行程方案】
-          {route_text}
-
-          【预算明细】
-          {budget_text}
-
-          请基于上面全部信息，生成一份完整旅行攻略。
-          """)
-        ])
+        resp = llm.invoke(messages)
         record_llm_usage(resp, "itinerary_synthesizer", trace)
         # 拿到普通文本数据
         # 只有当llm生成json交给python，才需要json.loads转换一下
@@ -99,3 +111,33 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
         })
         update_state["trace"]=trace
     return update_state
+
+
+def itinerary_synthesizer_stream(state: State, llm: BaseChatModel) -> Iterator[str]:
+    """最后一个节点：真实逐 token 流式产出攻略文本，供 SSE 直接推送前端。"""
+    if not state.get("constraints_text") or len(state.get("route_list") or []) == 0:
+        yield "itinerary_synthesizer: 缺少必要输入"
+        return
+    args_text, messages = _build_messages(state)
+    trace = state.get("trace", [])
+    trace.append({
+        "node": "itinerary_synthesizer",
+        "event": "llm_start",
+        "args": args_text
+    })
+    chunks = []
+    for chunk in llm.stream(messages):
+        piece = getattr(chunk, "content", "") or ""
+        if isinstance(piece, str) and piece:
+            chunks.append(piece)
+            yield piece
+    full = "".join(chunks)
+    state["itinerary_draft"] = {"content": full}
+    state["output_text"] = full
+    state["stop_reason"] = "none"
+    trace.append({
+        "node": "itinerary_synthesizer",
+        "event": "success",
+        "msg": f"生成行程草稿成功:{full}"
+    })
+    state["trace"] = trace
