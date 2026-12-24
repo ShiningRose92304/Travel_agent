@@ -12,6 +12,17 @@
 | **面向真实出行约束**   | 天数、人数、特殊人群（老人/小孩/孕妇/轮椅）、住宿房型、恶劣天气交通升级、预算上限超支提示均纳入计算；全程只定一家酒店，避免频繁搬运行李                                  |
 | **全链路可观测**       | `State.trace` 记录每个节点的入参、出参、命中与异常；`tools/llm_cost.py` 按节点统计 token 与费用（含缓存命中、DeepSeek 峰谷计价），运行结束打印汇总                       |
 | **强兜底与早停**       | 每个节点都有输入缺失 / 异常分支，写入 `stop_reason` 与 `error` 后立即沿 `stop` 边终止；`workflow.py` 对 LLM 输出的字段别名（如 `member_info`/`total_members`）做兼容归一 |
+| **前端实时流式界面**   | 新增前端界面，能够实时获取后端流式数据：最后一个节点 `itinerary_synthesizer` 通过 `llm.stream` 逐 token 生成，经 SSE 实时推送到浏览器，边生成边渲染 Markdown（打字机效果） |
+
+### 前端界面预览
+
+![前端界面预览](static/preview.png)
+
+启动服务后访问 `http://127.0.0.1:8000/` 即可使用：
+
+```powershell
+uvicorn server:app --reload
+```
 
 ## 工作流程
 
@@ -121,4 +132,4 @@ pytest tests/unit/test_constraint_normalizer.py -v     # 单个节点测试
 
 ## 当前阶段与后续方向
 
-当前为 **MVP 版本**：固定六节点顺序执行、信息缺失最多追问一轮、预算为粗略区间估算。预留的 `safety_reviewer`（人工审核）、接入简易前端界面沟通前后端为后续迭代方向。
+当前为 **MVP 版本**：固定六节点顺序执行、信息缺失最多追问一轮、预算为粗略区间估算；已接入前端界面，最后一个节点通过 SSE 实时流式输出攻略。预留的 `safety_reviewer`（人工审核）等为后续迭代方向。
