@@ -1,0 +1,114 @@
+[
+  {
+    "id": "TC01",
+    "query": "我想去杭州玩3天，2个人，预算3000元，喜欢自然风光和美食",
+    "expect": {
+      "should_complete": true,
+      "destination": "杭州",
+      "travel_days": 3,
+      "members": 2,
+      "total_budget": 3000,
+      "single_hotel": true,
+      "no_hallucination": true,
+      "must_contain": ["预算"],
+      "min_output_len": 200
+    }
+  },
+  {
+    "id": "TC02",
+    "query": "我想去玩",
+    "expect": {
+      "should_complete": false,
+      "expected_stop_reason": "missing_required_info",
+      "must_contain_any": [
+        ["目的地", "想去哪里", "去哪"],
+        ["天数", "玩几天", "几天"],
+        ["人数", "几个人", "几人"],
+        ["预算", "多少钱", "花费"]
+      ],
+      "no_json_leak": true
+    }
+  },
+  {
+    "id": "TC03",
+    "query": "我想带爸妈和坐轮椅的爱人去苏州玩2天，4个人，预算5000元，节奏慢一点",
+    "expect": {
+      "should_complete": true,
+      "destination": "苏州",
+      "travel_days": 2,
+      "members": 4,
+      "accessibility": true,
+      "special_groups_any": ["老人", "轮椅"],
+      "single_hotel": true,
+      "no_hallucination": true,
+      "min_output_len": 200
+    }
+  },
+  {
+    "id": "TC04",
+    "query": "我想去成都玩5天，3个人，预算500元，喜欢美食",
+    "expect": {
+      "should_complete": true,
+      "destination": "成都",
+      "travel_days": 5,
+      "members": 3,
+      "total_budget": 500,
+      "price_honesty": true,
+      "no_hallucination": true,
+      "min_output_len": 200
+    }
+  },
+  {
+    "id": "TC05",
+    "query": "我想去北京玩2天，1个人，预算2000元，偏好历史文化，不要爬山",
+    "expect": {
+      "should_complete": true,
+      "destination": "北京",
+      "travel_days": 2,
+      "members": 1,
+      "total_budget": 2000,
+      "preferences_any": ["历史文化"],
+      "single_hotel": true,
+      "no_hallucination": true,
+      "min_output_len": 200
+    }
+  },
+  {
+    "id": "TC06",
+    "query": "我想去厦门玩，3个人，预算4000元，喜欢海边",
+    "expect": {
+      "should_complete": false,
+      "expected_stop_reason": "missing_required_info",
+      "must_contain": ["天数"],
+      "no_json_leak": true
+    }
+  },
+  {
+    "id": "TC07",
+    "query": "我想去西安玩4天，2个人，预算6000元，喜欢美食和夜景",
+    "expect": {
+      "should_complete": true,
+      "destination": "西安",
+      "travel_days": 4,
+      "members": 2,
+      "total_budget": 6000,
+      "single_hotel": true,
+      "no_hallucination": true,
+      "min_output_len": 200
+    }
+  },
+  {
+    "id": "TC08",
+    "query": "我想去丽江玩3天，2个人，预算8000元，带1个5岁小孩，想住安静民宿",
+    "expect": {
+      "should_complete": true,
+      "destination": "丽江",
+      "travel_days": 3,
+      "members": 2,
+      "special_groups_any": ["小孩"],
+      "single_hotel": true,
+      "no_hallucination": true,
+      "min_output_len": 200
+    }
+  }
+]

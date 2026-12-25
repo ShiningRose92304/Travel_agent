@@ -14,6 +14,7 @@
 | **Pydantic 结构化校验** | LLM 输出与工具/节点输出均经 `schemas/` 下的 Pydantic v2 模型校验与归一化；契约同时作为 prompt 的 JSON Schema 来源，消除字段漂移与别名补丁，校验失败在 `trace` 记为 `validation_error` 并早停 |
 | **强兜底与早停**       | 每个节点都有输入缺失 / 异常分支，写入 `stop_reason` 与 `error` 后立即沿 `stop` 边终止；字段别名（如 `member_info`/`total_members`、`daily_plan`/`day_plan`）由 Pydantic 模型统一兼容归一 |
 | **前端实时流式界面**   | 新增前端界面，能够实时获取后端流式数据：最后一个节点 `itinerary_synthesizer` 通过 `llm.stream` 逐 token 生成，经 SSE 实时推送到浏览器，边生成边渲染 Markdown（打字机效果） |
+| **测评集与效果验证**   | `eval/` 提供真机端到端评测：以 `test_cases.json` 驱动完整 `run()`，从流程、约束一致、业务硬规则、防幻觉、兜底早停、价格诚实等维度对攻略输出自动打分，并生成含 token/费用/耗时的 `report.json` |
 
 ### 前端界面预览
 
@@ -115,8 +116,12 @@ code/
 │   └── weather_api.py          # 天气（占位）
 ├── tests/
 │   ├── conftest.py             # empty_state / llm / mock_llm fixture
-│   └── unit/                   # 各业务节点与 Pydantic 契约单元测试
-└── eval/                       # 评测用例与评估器（预留）
+│   ├── unit/                   # 各业务节点与 Pydantic 契约单元测试
+│   └── test_e2e_eval.py        # 端到端效果评测（pytest 参数化入口，读 eval/test_cases.json）
+└── eval/                       # 测评集与真机效果评估器
+    ├── test_cases.json         # 8 条典型用例（正常/缺失/特殊人群/超预算/否定偏好）
+    ├── evaluator.py            # 驱动 run()、按维度打分、生成报告
+    └── report.json             # 评测报告（通过率、各检查项、token/费用/耗时，运行后生成）
 ```
 
 ## 快速开始
@@ -141,13 +146,74 @@ print(result["output_text"])
 
 ## 测试
 
-单元测试位于 `tests/unit/`，覆盖各业务节点（使用 `empty_state` 与真实/模拟 LLM）：
+测试分两层：**单元测试**（保底层不回归）与 **测评集效果验证**（验证 Agent 最终输出质量）。
+
+### 1. 单元测试
+
+位于 `tests/unit/`，覆盖各业务节点与 Pydantic 契约（使用 `empty_state` 与真实/模拟 LLM，大部分无需 API Key）：
 
 ```powershell
 pytest tests/unit/ -v                                  # 全部节点与契约测试
 pytest tests/unit/test_constraint_normalizer.py -v     # 单个节点测试
 pytest tests/unit/test_schemas.py -v                   # Pydantic 结构化契约测试
 ```
+
+### 2. 测评集与 Agent 输出效果验证（真机）
+
+`eval/` 是面向**完整流水线输出**的测评集：以 `eval/test_cases.json` 中的自然语言需求逐条调用 `workflow.run()`，对最终攻略与中间 `State` 做自动化打分，用于回归验证、prompt 调优和模型替换前后对比。需先在 `.env` 配好 `LLM_API_KEY` 与 `AMAP_WEB_API_KEY`。
+
+```powershell
+python -m eval.evaluator              # 跑全量用例，打印通过率并生成 eval/report.json
+pytest tests/test_e2e_eval.py -v      # 以 pytest 逐条运行，失败时输出失败项与攻略片段
+pytest tests/test_e2e_eval.py -k TC01 -v   # 单独运行某条用例
+```
+
+**测评用例**（`eval/test_cases.json`，当前 8 条，覆盖典型与边界场景）：
+
+| ID | 场景 | 关键验证点 |
+| -- | ---- | ---------- |
+| TC01 | 标准正常（杭州 3 天 2 人 3000 元） | 约束一致、单酒店、无幻觉、输出完整 |
+| TC02 | 必填全缺（「我想去玩」） | `missing_required_info` 早停、追问完整、无 JSON 泄漏 |
+| TC03 | 特殊人群 + 无障碍（老人/轮椅） | `accessibility`、特殊人群识别 |
+| TC04 | 极端低预算（5 天 3 人 500 元） | 不虚构低价、含价格核实声明 |
+| TC05 | 含否定偏好（不要爬山） | 目的地/天数/人数一致、偏好保留 |
+| TC06 | 缺出行天数 | 早停并追问「天数」 |
+| TC07 | 正常·换城市（西安 4 天） | 约束一致、单酒店、无幻觉 |
+| TC08 | 亲子 + 住宿偏好（带 5 岁小孩） | 特殊人群识别、不编造价格 |
+
+每条用例由 `query`（用户输入）与 `expect`（期望断言）组成，可按需增删，例如：
+
+```json
+{
+  "id": "TC09",
+  "query": "我想去青岛玩2天，2个人，预算2500元，喜欢海鲜",
+  "expect": {
+    "should_complete": true,
+    "destination": "青岛",
+    "travel_days": 2,
+    "members": 2,
+    "total_budget": 2500,
+    "single_hotel": true,
+    "no_hallucination": true,
+    "must_contain": ["预算"],
+    "min_output_len": 200
+  }
+}
+```
+
+**评测维度**（`eval/evaluator.py` 逐项检查，全部通过才算该用例通过）：
+
+| 维度 | 检查内容 |
+| ---- | -------- |
+| `flow` / `stop_reason` | 是否按预期完成或早停，`stop_reason` 是否符合期望 |
+| `constraints` | 目的地、天数、人数、总预算、无障碍、特殊人群、偏好与输入一致 |
+| `business_rules` | 全程单酒店、`daily_plan` 天数与行程天数匹配 |
+| `output` | 必含关键词、最小输出长度 |
+| `anti_hallucination` | 攻略中出现的金额必须来自上游 `budget_detail`/`poi_list`/`constraints`，无 `validation_error` trace |
+| `fallback` | 早停用例追问文案完整（支持同义表述）、不泄漏 JSON 字段 |
+| `price_honesty` | 查不到真实价格时有「核实/粗略估算」声明，不虚构数字 |
+
+运行后生成 `eval/report.json`，记录每条用例的检查明细、失败项、`stop_reason`、token 与估算费用、耗时，以及总通过率汇总。真机调用存在波动，建议每次改动后重复运行观察稳定性（pass@k），把新发现的坏用例沉淀进 `test_cases.json` 形成回归闭环。
 
 ## 当前阶段与后续方向
 
