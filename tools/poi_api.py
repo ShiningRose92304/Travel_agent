@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 from dotenv import load_dotenv
+from schemas.tools import Poi
 
 load_dotenv()
 
@@ -207,23 +208,21 @@ def _build_poi(
         ):
             tags.append(t)
 
-    return {
-        # 目标字段
-        "poi_id": _as_text(raw.get("id")),
-        "poi_name": name,
-        "poi_type": poi_type,
-        "poi_score": score,
-        "poi_address": _as_text(raw.get("address")),
-        "location": _as_text(raw.get("location")),  # 高德格式："经度,纬度"
-        "poi_phone": _as_text(raw.get("tel")),
-        "poi_website": _as_text(raw.get("website")),
-        "poi_tags": tags,
-        # 兼容现有管线的字段
-        "name": name,
-        "category": poi_type,
-        "price_range": list(PRICE_RANGE_BY_TYPE.get(poi_type, [0, 0])),
-        "source": "Amap",
-    }
+    # 实例化模型,并转为python字典
+    # 拿到高德产生的数据,在POI模型中赋值、校验,校验成功，拿到格式化POI模型
+    return Poi(
+        poi_id=_as_text(raw.get("id")),
+        poi_name=name,
+        poi_type=poi_type,
+        poi_score=score,
+        poi_address=_as_text(raw.get("address")),
+        location=_as_text(raw.get("location")),  # 高德格式："经度,纬度"
+        poi_phone=_as_text(raw.get("tel")),
+        poi_website=_as_text(raw.get("website")),
+        poi_tags=tags,
+        price_range=list(PRICE_RANGE_BY_TYPE.get(poi_type, [0, 0])),
+        source="Amap",
+    ).model_dump()
 
 
 def search_poi(

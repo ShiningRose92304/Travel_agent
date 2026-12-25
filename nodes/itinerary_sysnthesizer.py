@@ -14,6 +14,7 @@ from state import State
 from typing import Dict, Any, Iterator
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import SystemMessage, HumanMessage
+from schemas.tools import ItineraryDraft
 from tools.route_api import format_route_for_llm
 from tools.budget_calc import format_budget_for_llm
 from tools.llm_cost import record_llm_usage
@@ -87,14 +88,14 @@ def itinerary_synthesizer(state: State,llm:BaseChatModel) -> Dict[str,Any]:
         record_llm_usage(resp, "itinerary_synthesizer", trace)
         # 拿到普通文本数据
         # 只有当llm生成json交给python，才需要json.loads转换一下
-        itinerary_draft=resp.content.strip()
-        update_state["itinerary_draft"]={"content":itinerary_draft}
-        update_state["output_text"]=itinerary_draft
+        itinerary_draft=ItineraryDraft(content=resp.content.strip())
+        update_state["itinerary_draft"]=itinerary_draft.model_dump()
+        update_state["output_text"]=itinerary_draft.content
         update_state["stop_reason"]="none"
         trace.append({
             "node":"itinerary_synthesizer",
             "event":"success",
-            "msg":f"生成行程草稿成功:{itinerary_draft}"
+            "msg":f"生成行程草稿成功:{itinerary_draft.content}"
         })
         update_state["trace"]=trace
     except Exception as e:
@@ -132,7 +133,7 @@ def itinerary_synthesizer_stream(state: State, llm: BaseChatModel) -> Iterator[s
             chunks.append(piece)
             yield piece
     full = "".join(chunks)
-    state["itinerary_draft"] = {"content": full}
+    state["itinerary_draft"] = ItineraryDraft(content=full).model_dump()
     state["output_text"] = full
     state["stop_reason"] = "none"
     trace.append({

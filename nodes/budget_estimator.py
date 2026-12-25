@@ -9,6 +9,7 @@
 """
 from state import State
 from typing import Dict, Any
+from schemas.tools import BudgetDetail
 from tools.budget_calc import calc_route_budget
 
 
@@ -52,7 +53,7 @@ def budget_estimator(state: State) -> Dict[str, Any]:
             elif high > user_max_budget:
                 over_pay = "该路线最高花销超出用户预算范围"
         budget_detail["over_pay"] = over_pay
-        update_state["budget_detail"] = budget_detail
+        update_state["budget_detail"] = BudgetDetail.model_validate(budget_detail).model_dump()
         update_state["stop_reason"] = "none"
         trace.append({
             "node": "budget_estimator",

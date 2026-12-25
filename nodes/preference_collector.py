@@ -1,8 +1,8 @@
-import json
 from state import State
 from typing import Dict,Any
 from langchain_core.messages import SystemMessage,HumanMessage
 from langchain_core.language_models import BaseChatModel
+from schemas.llm_outputs import PreferenceExtraction, LLMOutputValidationError, parse_llm_output, prompt_schema
 from tools.llm_cost import record_llm_usage
 REQUIRED_FIELDS=[
     "destination",
@@ -22,12 +22,13 @@ SYSTEM_PROMPT="""
 4、偏好（非必要，例如：景点偏好、饮食偏好、住宿偏好、特别注意（老人小孩孕妇不友好的项目））
 5、总预算total_budget（必要字段，单位:元）、各类消费预算（非必要，景点、餐饮、住宿、交通）
 
-输出严格返回JSON，禁止额外文本：
-{{
-  "is_complete": bool, // true全部信息齐全；false存在缺失
-  "fail_reason": "告知用户必要信息不齐全，缺乏哪些必要字段，无法收集到有效偏好信息。如果is_complete=true则为空字符串",
-  "raw_preferences_text": "过滤掉无效信息、矛盾信息后的用户原始输入"
-}}
+输出严格符合以下 JSON Schema 的纯 JSON，禁止额外文本：
+""" + prompt_schema(PreferenceExtraction) + """
+
+字段说明：
+1、is_complete：true 表示全部信息齐全；false 表示存在缺失
+2、fail_reason：告知用户必要信息不齐全、缺乏哪些必要字段；is_complete=true 时为空字符串
+3、raw_preferences_text：过滤掉无效信息、矛盾信息后的用户原始输入
 
 规则：
 1. MVP限制：最多只追问一轮，不要拆分多轮提问，缺失多个字段合并到一句话提问；
@@ -55,10 +56,10 @@ def collect_preference(state: State,llm: BaseChatModel)->Dict[str,Any]:
             HumanMessage(content=f"用户旅行需求描述：{query_text}")
         ])
         record_llm_usage(resp, "preference_collector", trace)
-        llm_output=json.loads(resp.content)
-        is_complete=llm_output["is_complete"]
-        fail_reason=llm_output["fail_reason"]
-        raw_preferences_text=llm_output["raw_preferences_text"]
+        parsed = parse_llm_output(PreferenceExtraction, resp.content)
+        is_complete = parsed.is_complete
+        fail_reason = parsed.fail_reason
+        raw_preferences_text = parsed.raw_preferences_text
         if not is_complete:
             # 走追问环节
             update_state["stop_reason"]="missing_required_info"
@@ -69,7 +70,7 @@ def collect_preference(state: State,llm: BaseChatModel)->Dict[str,Any]:
             })
             update_state["trace"]=trace
             update_state["output_text"]=fail_reason
-            return
+            return update_state
         else:
             update_state["raw_preferences_text"]=raw_preferences_text
             trace.append({
@@ -83,10 +84,11 @@ def collect_preference(state: State,llm: BaseChatModel)->Dict[str,Any]:
         err_msg=f"preference_collector执行异常：{str(e)}"
         trace.append({
             "node":"preference_collector",
-            "event":"error",
+            "event":"validation_error" if isinstance(e, LLMOutputValidationError) else "error",
             "msg":err_msg
         })
         update_state["error"]=err_msg
+        update_state["trace"]=trace
     return update_state
 
 

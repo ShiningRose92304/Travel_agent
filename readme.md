@@ -11,7 +11,8 @@
 | **严禁编造**           | 攻略撰写强制「只使用提供的信息」；预算查不到 POI 真实价格时不虚构数字，改以 `note` 提示用户自行核实，并给出「粗略估算」声明                                              |
 | **面向真实出行约束**   | 天数、人数、特殊人群（老人/小孩/孕妇/轮椅）、住宿房型、恶劣天气交通升级、预算上限超支提示均纳入计算；全程只定一家酒店，避免频繁搬运行李                                  |
 | **全链路可观测**       | `State.trace` 记录每个节点的入参、出参、命中与异常；`tools/llm_cost.py` 按节点统计 token 与费用（含缓存命中、DeepSeek 峰谷计价），运行结束打印汇总                       |
-| **强兜底与早停**       | 每个节点都有输入缺失 / 异常分支，写入 `stop_reason` 与 `error` 后立即沿 `stop` 边终止；`workflow.py` 对 LLM 输出的字段别名（如 `member_info`/`total_members`）做兼容归一 |
+| **Pydantic 结构化校验** | LLM 输出与工具/节点输出均经 `schemas/` 下的 Pydantic v2 模型校验与归一化；契约同时作为 prompt 的 JSON Schema 来源，消除字段漂移与别名补丁，校验失败在 `trace` 记为 `validation_error` 并早停 |
+| **强兜底与早停**       | 每个节点都有输入缺失 / 异常分支，写入 `stop_reason` 与 `error` 后立即沿 `stop` 边终止；字段别名（如 `member_info`/`total_members`、`daily_plan`/`day_plan`）由 Pydantic 模型统一兼容归一 |
 | **前端实时流式界面**   | 新增前端界面，能够实时获取后端流式数据：最后一个节点 `itinerary_synthesizer` 通过 `llm.stream` 逐 token 生成，经 SSE 实时推送到浏览器，边生成边渲染 Markdown（打字机效果） |
 
 ### 前端界面预览
@@ -35,7 +36,7 @@ uvicorn server:app --reload
 └──────────┬───────────┘
            ▼
 ┌──────────────────────┐  LLM   自然语言 → 结构化 JSON（destination/time/
-│ 2. constraint_normalizer │     budget/preferences/member_info）
+│ 2. constraint_normalizer │     budget/preferences/member），Pydantic 校验
 └──────────┬───────────┘
            ▼
 ┌──────────────────────┐  工具  高德地理编码 + 周边搜索，按 sight/food/
@@ -59,6 +60,20 @@ uvicorn server:app --reload
 
 节点之间通过分层 `TypedDict` 的 `State` 传递数据（`raw_preferences_text`、`constraints_text`、`poi_list`、`route_list`、`budget_detail`、`itinerary_draft`、`output_text`、`trace` 等），而非裸字符串，保证契约清晰、便于单测。
 
+## 结构化校验（Pydantic）
+
+在**跨边界的数据契约**上引入 Pydantic v2，而非对所有中间变量套模型，做到「一处定义、贯穿全链路」：
+
+| 边界         | 契约模型（`schemas/`）                                   | 校验方式与收益                                                                                                                                     |
+| ------------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LLM 输出     | `llm_outputs.py`：`PreferenceExtraction`、`Constraints`  | `prompt_schema()` 由模型生成紧凑 JSON Schema 注入 prompt，实现提示词与代码契约单一来源；`parse_llm_output()` 清洗 markdown 代码块围栏与杂质文本后 `model_validate`，兼容字段别名与类型强制 |
+| 工具输出     | `tools.py`：`Poi`、`Route`、`BudgetDetail`               | 工具函数用模型构建输出，收敛 POI 双套字段（`name`/`category`）与路线双写（`daily_plan`/`day_plan`）；`poi_type` 用 `Literal` 限定、`poi_score` 限定 `[0,5]` |
+| Node 输出结果 | `tools.py`：`ItineraryDraft` 及上述模型                  | 节点写回 `State` 前做 `model_validate(...).model_dump()` 边界校验，拦住脏工具输出并早停；工具仍返回 `dict` / `list[dict]`，与 `State(TypedDict)` 兼容 |
+
+- **失败可观测**：解析或校验失败统一抛 `LLMOutputValidationError`，节点在 `trace` 记录 `validation_error` 事件并写入 `error` / `stop_reason`，沿 `stop` 边终止。
+- **兼容性设计**：采用 `llm.invoke` + `model_validate`（而非 `with_structured_output`），既兼容 `FakeListChatModel` 单测，也适配任意 OpenAI-compatible 模型；最后一个流式节点 `itinerary_synthesizer_stream` 保持纯文本，不套结构化输出。
+- **异常归一**：字段别名（如 `member_info`/`total_members`、`total_travel_days`/`travel_days`）、默认值、人群描述与无障碍标记均由 `Constraints` 统一归一化，取代原先 `workflow.py::_constraint_node` 的补丁代码。
+
 ## 核心功能与工具
 
 | 能力               | 节点                                            | 工具函数                                           | 用途                                                                                                  |
@@ -76,6 +91,9 @@ uvicorn server:app --reload
 code/
 ├── workflow.py                 # 核心：LangGraph 编排、节点适配、早停条件边、对外入口 run()
 ├── state.py                    # State(TypedDict) 分层状态定义
+├── schemas/                    # Pydantic v2 结构化校验契约
+│   ├── llm_outputs.py          # LLM 输出模型（PreferenceExtraction / Constraints）+ schema/清洗校验
+│   └── tools.py                # 工具与节点输出模型（Poi / Route / BudgetDetail / ItineraryDraft）
 ├── main.py                     # 入口文件（占位）
 ├── config.py                   # 配置（占位）
 ├── .env.example                # 环境变量模板
@@ -97,7 +115,7 @@ code/
 │   └── weather_api.py          # 天气（占位）
 ├── tests/
 │   ├── conftest.py             # empty_state / llm / mock_llm fixture
-│   └── unit/                   # 各业务节点单元测试
+│   └── unit/                   # 各业务节点与 Pydantic 契约单元测试
 └── eval/                       # 评测用例与评估器（预留）
 ```
 
@@ -126,8 +144,9 @@ print(result["output_text"])
 单元测试位于 `tests/unit/`，覆盖各业务节点（使用 `empty_state` 与真实/模拟 LLM）：
 
 ```powershell
-pytest tests/unit/ -v                                  # 全部节点测试
+pytest tests/unit/ -v                                  # 全部节点与契约测试
 pytest tests/unit/test_constraint_normalizer.py -v     # 单个节点测试
+pytest tests/unit/test_schemas.py -v                   # Pydantic 结构化契约测试
 ```
 
 ## 当前阶段与后续方向

@@ -8,6 +8,7 @@
 """
 from state import State
 from typing import Dict,Any
+from schemas.tools import Poi
 from tools.poi_api import search_poi
 def poi_searcher(state: State)->Dict[str,Any]:
     update_state:Dict[str,Any]={}
@@ -26,7 +27,7 @@ def poi_searcher(state: State)->Dict[str,Any]:
         update_state["trace"]=trace
         return update_state
     try:
-        poi_list=search_poi(destination,preferences)
+        poi_list=[Poi.model_validate(p).model_dump() for p in search_poi(destination,preferences)]
         update_state["poi_list"]=poi_list
         update_state["stop_reason"]="none"
         trace.append({

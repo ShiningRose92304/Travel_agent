@@ -4,49 +4,34 @@
 做关键词分类，结构化输出
 靠llm，给prompt、做异常兜底
 """
-import json
 from state import State
 from typing import Dict,Any
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_core.language_models import BaseChatModel
+from schemas.llm_outputs import Constraints, LLMOutputValidationError, parse_llm_output, prompt_schema
 from tools.llm_cost import record_llm_usage
-SYSTEM_PROMPT="""
+SYSTEM_PROMPT = (
+    """
 你是旅行Agent的约束归一处理器，拿到用户自然语言描述提取为结构化JSON
 
-SCHEMA:
-{
-  "destination": string|null,
-  "time": {
-    "travel_days": int|null,
-    "start_date": string|null,
-    "end_date": string|null
-  },
-  "budget": {
-    "total_budget": int|null,
-    "sight": int|null,
-    "accommodation": int|null,
-    "food": int|null,
-    "transport": int|null
-  },
-  "preferences": array[string],
-  "member_info": {
-    "total_members": int|null,
-    "special_groups": array[string],
-  }
-}
+输出严格符合以下 JSON Schema 的纯 JSON：
+"""
+    + prompt_schema(Constraints)
+    + """
 
 字段注释：
 1、destination：旅行目的地
-2、time：出行时间，包含出行天数、start_date/end_date尽可能提取，没有就null
-3、budget：预算，包含总预算、景观游玩、住宿、餐饮和交通，单位：元
-4、preferences：偏好，包含用户希望旅行时考虑的因素，如景点、美食、文化等
-5、member_info：出行成员，包含出行总人数、特别关注人群类型（老人、小孩、孕妇、轮椅）
+2、time：出行时间，包含出行天数 travel_days、start_date/end_date 尽可能提取，没有就填 null
+3、budget：预算，包含总预算 total_budget、景观游玩 sight、住宿 accommodation、餐饮 food、交通 transport，单位：元
+4、preferences：偏好，包含用户希望旅行时考虑的因素，如景点、美食、文化等；无明确偏好填 []
+5、member：出行成员，包含 count（出行总人数）、people_desc（人群描述）、special_groups（老人/小孩/孕妇/轮椅）、accessibility（是否需无障碍）
 
 规则：
 1. 只做信息抽取，不要编造不存在信息；
 2. 输出只能返回纯JSON文本，不要markdown、```json标记，不要额外解释文字；
-3. preferences不能为空数组时至少放一个元素，无明确偏好填[]。
+3. 所有金额与天数使用整数，不要带单位。
 """
+)
 def constraint_normalizer(state: State,llm: BaseChatModel)-> Dict[str,Any]:
     update_state: Dict[str,Any]={}
     raw_preferences_text=state.get("raw_preferences_text","")
@@ -74,12 +59,14 @@ def constraint_normalizer(state: State,llm: BaseChatModel)-> Dict[str,Any]:
             HumanMessage(content=raw_preferences_text)
         ])
         record_llm_usage(resp, "constraint_normalizer", trace)
-        constraint=json.loads(resp.content.strip())
-        update_state["constraints_text"]=constraint
+        constraints = parse_llm_output(Constraints, resp.content)
+        # model_dump把模型转为python字典
+        update_state["constraints_text"] = constraints.model_dump()
+        update_state["stop_reason"] = "none"
         trace.append({
             "node":"constraint_normalizer",
             "event":"llm_end",
-            "parsed_constraints":f"出参：偏好结构化文本：{constraint}"
+            "parsed_constraints":f"出参：偏好结构化文本：{update_state['constraints_text']}"
         })
     except Exception as e:
         print("=====节点异常详情=====", e)
@@ -88,7 +75,7 @@ def constraint_normalizer(state: State,llm: BaseChatModel)-> Dict[str,Any]:
         update_state["stop_reason"]="error"
         trace.append({
             "node":"constraint_normalizer",
-            "event":"error",
+            "event":"validation_error" if isinstance(e, LLMOutputValidationError) else "error",
             "msg":err_msg
         })
     update_state["trace"]=trace

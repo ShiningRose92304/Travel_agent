@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 from dotenv import load_dotenv
+from schemas.tools import Route
 
 load_dotenv()
 
@@ -483,7 +484,7 @@ def generate_route(
     :param travel_days: 旅行天数
     :param member_info: constraints_text["member"]，含 people_desc / accessibility
     :param weather: weather_info，只用于恶劣天气时的交通升级与备注
-    :return: route_list（Dict）；daily_plan 与 day_plan 指向同一份按天安排
+    :return: route_list（Dict）；按天安排字段为 day_plan（兼容 daily_plan 别名输入）
     """
     travel_days = _positive_int(travel_days, 1)
     buckets = _group_pois(poi_list)
@@ -528,18 +529,17 @@ def generate_route(
     if need_easy:
         notes.append("检测到老人/孕妇/无障碍需求：已减少每日景点并优先打车")
 
-    return {
-        "route_id": "r1",
-        "route_name": "全程最佳路线（评分与距离综合）",
-        "travel_days": travel_days,
-        "daily_plan": day_plan,   # 你要求的字段名
-        "day_plan": day_plan,     # 兼容 route_planner / budget_calc
-        "total_distance_km": total_km,
-        "total_duration_min": total_minutes,
-        "note": "；".join(notes),
-        "strategy": best_strategy,
-        "source": "高德 v3/direction(walking/driving) + 本地规则",
-    }
+    return Route(
+        route_id="r1",
+        route_name="全程最佳路线（评分与距离综合）",
+        travel_days=travel_days,
+        day_plan=day_plan,
+        total_distance_km=total_km,
+        total_duration_min=total_minutes,
+        note="；".join(notes),
+        strategy=best_strategy,
+        source="高德 v3/direction(walking/driving) + 本地规则",
+    ).model_dump()
 
 
 # ---------------------------------------------------------------- 面向 LLM 的自然语言输出

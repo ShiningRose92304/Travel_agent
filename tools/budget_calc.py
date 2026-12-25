@@ -9,6 +9,8 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from schemas.tools import BudgetDetail
+
 Range = List[float]  # [下限, 上限]
 
 # 交通计价常识（元/人次，非 POI 价格表；仅用于粗估，非实时价格）
@@ -325,17 +327,17 @@ def calc_route_budget(
         "打车起步价+里程费（非实时价格）"
     )
 
-    return {
-        "daily_budget": daily_budget,
-        "total_budget": total_budget,
-        "sight_budget": totals["sight"],
-        "food_budget": totals["food"],
-        "accommodation_budget": totals["accommodation"],
-        "transport_budget": totals["transport"],
-        "note": "；".join(_dedupe(notes)),
-        "source": SOURCE_TEXT,
-        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    }
+    return BudgetDetail(
+        daily_budget=daily_budget,
+        total_budget=total_budget,
+        sight_budget=totals["sight"],
+        food_budget=totals["food"],
+        accommodation_budget=totals["accommodation"],
+        transport_budget=totals["transport"],
+        note="；".join(_dedupe(notes)),
+        source=SOURCE_TEXT,
+        updated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    ).model_dump()
 
 
 # ---------------------------------------------------------------- 面向 LLM 的自然语言输出

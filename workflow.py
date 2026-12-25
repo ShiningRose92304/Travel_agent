@@ -76,34 +76,8 @@ def _collect_preference_node(state: State, llm: BaseChatModel) -> Dict[str, Any]
 
 
 def _constraint_node(state: State, llm: BaseChatModel) -> Dict[str, Any]:
-    update = constraint_normalizer(state, llm) or {}
-    c = update.get("constraints_text")
-    if isinstance(c, dict):
-        # 1) travel_days 兜底为 int
-        time_info = c.get("time") or {}
-        try:
-            time_info["travel_days"] = int(time_info.get("travel_days") or 1)
-        except (TypeError, ValueError):
-            time_info["travel_days"] = 1
-        c["time"] = time_info
-
-        # 2) prompt 输出 member_info/total_members，下游读 member/count/people_desc
-        raw_member = c.get("member") or c.get("member_info") or {}
-        member = dict(raw_member) if isinstance(raw_member, dict) else {}
-        if member.get("count") is None and member.get("total_members") is not None:
-            member["count"] = member["total_members"]
-        if not member.get("people_desc"):
-            groups = member.get("special_groups") or []
-            if groups:
-                member["people_desc"] = "、".join(str(g) for g in groups)
-            elif member.get("count"):
-                member["people_desc"] = f"{member['count']}人"
-        if "accessibility" not in member:
-            desc = str(member.get("people_desc", ""))
-            member["accessibility"] = any(k in desc for k in ("轮椅", "行动不便"))
-        c["member"] = member
-        update["constraints_text"] = c
-    return update
+    # 字段别名、默认值、人群描述与无障碍归一化均由 schemas.Constraints 完成
+    return constraint_normalizer(state, llm) or {}
 
 
 def _route_after(state: State) -> str:

@@ -8,6 +8,7 @@ tool：路线规划
 """
 from state import State
 from typing import Dict, Any
+from schemas.tools import Route
 from tools.route_api import generate_route
 
 
@@ -46,12 +47,12 @@ def route_planner(state: State) -> Dict[str, Any]:
 
     try:
         # generate_route 返回 Dict[str, Any]，不是列表
-        route_list: Dict[str, Any] = generate_route(
+        route_list: Dict[str, Any] = Route.model_validate(generate_route(
             poi_list=poi_list,
             travel_days=travel_days,
             member_info=member_info,
             weather=weather_info,
-        )
+        )).model_dump()
         update_state["route_list"] = route_list
         update_state["stop_reason"] = "none"
         trace.append({
