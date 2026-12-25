@@ -71,7 +71,7 @@ class MemberInfo(BaseModel):
     )
     people_desc: str = ""
     special_groups: list[str] = Field(default_factory=list)
-    accessibility: Optional[bool] = None
+    accessibility: Optional[bool] = None #是否需要无障碍设施
 
     #after表示在所有字段校验完毕后，self已经有数据了，才可调用方法
     #_下划线表示内部方法，外部不可调用
